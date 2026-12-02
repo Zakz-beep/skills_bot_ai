@@ -1,0 +1,99 @@
+"""Unit tests for Hyperliquid, SQLite DB, Yahoo Finance, and Macro CLI tools."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+
+import db_cli
+import hyperliquid_cli
+import macro_cli
+import yfinance_cli
+
+
+class TestSkillsTools(unittest.TestCase):
+    def test_sqlite_db_inspector_readonly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "sample.db")
+            conn = sqlite3.connect(db_path)
+            conn.execute("CREATE TABLE trades (id INTEGER PRIMARY KEY, sym TEXT, px REAL)")
+            conn.executemany(
+                "INSERT INTO trades (sym, px) VALUES (?, ?)",
+                [("SPY", 500.5), ("QQQ", 430.0), ("NVDA", 125.25)],
+            )
+            conn.commit()
+            conn.close()
+
+            listed = db_cli.list_dbs(tmp)
+            self.assertEqual(listed["count"], 1)
+
+            schema = db_cli.inspect_schema(db_path)
+            self.assertEqual(schema["tables"][0]["rows"], 3)
+
+            prof = db_cli.profile_table(db_path, "trades", sample=2)
+            self.assertEqual(prof["total_rows"], 3)
+            self.assertEqual(len(prof["sample"]), 2)
+
+            q = db_cli.run_query(db_path, "SELECT sym, px FROM trades ORDER BY px DESC", limit=2)
+            self.assertEqual(q["row_count"], 2)
+            self.assertTrue(q["truncated"])
+
+            with self.assertRaises(ValueError):
+                db_cli.run_query(db_path, "DELETE FROM trades")
+
+    def test_hyperliquid_cli_mocked(self) -> None:
+        mock_candles = [
+            {"t": 1700000000000 + i * 3600000, "o": "100", "h": "102", "l": "99", "c": str(100 + i), "v": "50"}
+            for i in range(10)
+        ]
+        with patch.object(hyperliquid_cli, "_post", return_value=mock_candles):
+            res = hyperliquid_cli.fetch_candles("BTC", interval="1h", limit=10, tail=3)
+            self.assertEqual(res["count"], 10)
+            self.assertEqual(len(res["candles_tail"]), 3)
+            self.assertIsNotNone(res["summary"]["rv_annualized_pct"])
+
+        mock_meta = (
+            {"universe": [{"name": "BTC"}, {"name": "xyz:TSLA"}]},
+            [
+                {"markPx": "95000", "prevDayPx": "94000", "funding": "0.0001", "openInterest": "1000", "dayNtlVlm": "500000000"},
+                {"markPx": "350", "prevDayPx": "345", "funding": "-0.00005", "openInterest": "2000", "dayNtlVlm": "10000000"},
+            ],
+        )
+        with patch.object(hyperliquid_cli, "_post", return_value=mock_meta):
+            mkts = hyperliquid_cli.fetch_markets(top=5)
+            self.assertEqual(mkts["top_markets"][0]["coin"], "BTC")
+            self.assertEqual(mkts["top_markets"][1]["coin"], "xyz:TSLA")
+
+    def test_yfinance_and_macro_mocked(self) -> None:
+        mock_chart = {
+            "meta": {"symbol": "SPY", "currency": "USD", "exchangeName": "PCX", "regularMarketPrice": 510.0, "chartPreviousClose": 505.0},
+            "timestamp": [1700000000 + i * 86400 for i in range(25)],
+            "indicators": {
+                "quote": [
+                    {
+                        "open": [500.0 + i * 0.3 for i in range(25)],
+                        "high": [502.0 + i * 0.3 for i in range(25)],
+                        "low": [499.0 + i * 0.3 for i in range(25)],
+                        "close": [501.0 + i * 0.3 for i in range(25)],
+                        "volume": [1000000] * 25,
+                    }
+                ]
+            },
+        }
+        with patch.object(yfinance_cli, "_fetch_chart", return_value=mock_chart):
+            ohlcv = yfinance_cli.fetch_ohlcv("SPY", tail=5)
+            self.assertEqual(len(ohlcv["bars_tail"]), 5)
+            self.assertIsNotNone(ohlcv["summary"]["rv_20_ann_pct"])
+
+            macro = macro_cli.fetch_macro_snapshot()
+            self.assertEqual(len(macro["assets"]), len(macro_cli.MACRO_BASKET))
+
+
+if __name__ == "__main__":
+    unittest.main()

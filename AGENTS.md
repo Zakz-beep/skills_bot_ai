@@ -1,0 +1,25 @@
+# AI Agent Context — `skills_bot_ai` (Hermes Quant & Data Toolkit)
+
+This repository provides **token-efficient CLI tools, zero-dependency MCP servers, and `agentskills.io`-compatible skills** for AI agents (Hermes, Claude, Codex, Antigravity).
+
+## Core Principles for Agents
+1. **Minimize Token Waste**: Always prefer `--format compact` (default) and `--tail` / `--limit` flags. Never dump raw 1,000-row tables or full options chains into context.
+2. **Single-Fetch First**: Use `alpaca_options_cli.py analyze <SYM>` instead of 5 separate calls when you need multiple options models.
+3. **Read-Only & Safe**:
+   - `db_cli.py` opens SQLite in strict `mode=ro` and rejects any write SQL (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`).
+   - `hyperliquid_cli.py`, `yfinance_cli.py`, `macro_cli.py`, and `alpaca_options_cli.py` are **100% read-only** (no order execution).
+4. **No Synthetic Data**: Never fabricate prices, Greeks, OI, or timestamps when an API or DB returns `null` or errors. Report provenance and gaps explicitly.
+5. **Secrets**: Keep API keys in `.env` (gitignored). Never print or log credentials.
+
+## Available Skills & Tools
+| Skill | CLI Tool | Purpose |
+|---|---|---|
+| `alpaca-options-quant` | `alpaca_options_cli.py` | GEX, IV Skew, 3D Term Surface, eSSVI, Heston |
+| `hyperliquid-ohlcv` | `tools/hyperliquid_cli.py` | Hyperliquid perp/spot OHLCV, funding APR, OI, L2 book |
+| `sqlite-db-inspector` | `tools/db_cli.py` | Read-only SQLite discovery, schema, profiling, SQL query |
+| `yfinance-ohlcv` | `tools/yfinance_cli.py` | Equities/ETFs/FX OHLCV, realized vol (20d/60d), quotes |
+| `macro-economic-calendar` | `tools/macro_cli.py` | Cross-asset macro regime (`VIX`, `10Y`, `2Y/3M`, `DXY`, `SPY`, `GLD`, `WTI`, `BTC`) |
+
+## Deep Context Files
+- [Market Data Conventions](context/market-data-conventions.md)
+- [Quant Formulas & Guardrails](context/quant-formulas-and-guardrails.md)
