@@ -4,6 +4,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!.env.telegram.example
 *.egg-info/
 dist/
 build/
