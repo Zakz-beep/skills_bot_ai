@@ -2,8 +2,11 @@
 # Installed by install_ubuntu.sh to ~/.hermes/config.yaml
 
 model:
-  default: "anthropic/claude-sonnet-4"
-  provider: "auto"
+  # NanoGPT / Custom OpenAI-compatible API (reads OPENAI_BASE_URL & OPENAI_API_KEY from ~/.hermes/.env)
+  provider: "custom"
+  base_url: "https://nano-gpt.com/api/v1"
+  # Replace with any NanoGPT model ID (can also switch anytime via /model in Telegram)
+  default: "claude-sonnet-4-20250514"
 
 memory:
   memory_enabled: true
