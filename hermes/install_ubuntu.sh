@@ -57,14 +57,6 @@ else
   echo "[SKIP] $HERMES_HOME/memories/USER.md already exists"
 fi
 
-if [ ! -f "$HERMES_HOME/.env" ]; then
-  cp "$REPO_DIR/hermes/.env.telegram.example" "$HERMES_HOME/.env"
-  chmod 600 "$HERMES_HOME/.env"
-  echo "[OK] Created $HERMES_HOME/.env (chmod 600)"
-else
-  echo "[SKIP] $HERMES_HOME/.env already exists"
-fi
-
 for skill_dir in "$REPO_DIR"/skills/*; do
   [ -d "$skill_dir" ] || continue
   name="$(basename "$skill_dir")"
@@ -83,10 +75,13 @@ fi
 
 echo ""
 echo "============================================================"
-echo "Setup complete! Next steps on your Ubuntu VPS:"
-echo "  1. Fill in your keys in ~/.hermes/.env :"
-echo "     nano ~/.hermes/.env"
-echo "     (Set TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS, TELEGRAM_HOME_CHANNEL, and LLM key)"
+echo "Setup complete (no .env file created)! Next steps on Ubuntu VPS:"
+echo "  1. Set api_key in ~/.hermes/config.yaml OR export env vars in ~/.bashrc / systemd:"
+echo "     export OPENAI_BASE_URL='https://nano-gpt.com/api/v1'"
+echo "     export OPENAI_API_KEY='your-nanogpt-key'"
+echo "     export TELEGRAM_BOT_TOKEN='your-botfather-token'"
+echo "     export TELEGRAM_ALLOWED_USERS='your-telegram-user-id'"
+echo "     export TELEGRAM_HOME_CHANNEL='your-telegram-user-id'"
 echo "  2. Start the 24/7 Telegram bot service:"
 echo "     hermes gateway start"
 echo "  3. Check status & logs:"

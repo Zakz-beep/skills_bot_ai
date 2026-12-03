@@ -44,16 +44,7 @@ if ($ForcePersona -or -not (Test-Path $UserDest)) {
     Write-Host "[SKIP] $UserDest already exists (use -ForcePersona to overwrite)"
 }
 
-# 3. .env (never overwrite existing secrets)
-$EnvDest = Join-Path $HermesHome ".env"
-if (-not (Test-Path $EnvDest)) {
-    Copy-Item (Join-Path $PSScriptRoot ".env.telegram.example") $EnvDest
-    Write-Host "[OK] Created $EnvDest — fill in TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS, and LLM API key!"
-} else {
-    Write-Host "[SKIP] $EnvDest already exists (preserved existing secrets)"
-}
-
-# 4. Sync skills
+# 3. Sync skills
 $SkillsSrc = Join-Path $RepoRoot "skills"
 Get-ChildItem $SkillsSrc -Directory | ForEach-Object {
     $dest = Join-Path $SkillsDest $_.Name
@@ -62,7 +53,7 @@ Get-ChildItem $SkillsSrc -Directory | ForEach-Object {
     Write-Host "[OK] Synced skill: $($_.Name)"
 }
 
-Write-Host "`nNext steps:"
-Write-Host "  1. Edit $EnvDest (add TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS, TELEGRAM_HOME_CHANNEL, and LLM key)"
+Write-Host "`nNext steps (no .env file created):"
+Write-Host "  1. Set model.api_key in $ConfigDest or set user/session env vars (OPENAI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS, TELEGRAM_HOME_CHANNEL)"
 Write-Host "  2. Start Telegram gateway:"
 Write-Host '     & "C:\Users\Akbar Alviansyah\AppData\Local\hermes\hermes-agent\venv\Scripts\python.exe" "C:\Users\Akbar Alviansyah\AppData\Local\hermes\hermes-agent\cli.py" gateway run'
