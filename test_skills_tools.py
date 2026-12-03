@@ -11,8 +11,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
 
+import cron_briefing_cli
 import db_cli
 import hyperliquid_cli
+import kalman_orb_cli
 import macro_cli
 import yfinance_cli
 
@@ -93,6 +95,30 @@ class TestSkillsTools(unittest.TestCase):
 
             macro = macro_cli.fetch_macro_snapshot()
             self.assertEqual(len(macro["assets"]), len(macro_cli.MACRO_BASKET))
+
+    def test_kalman_orb_and_cron_briefing(self) -> None:
+        # Synthetic NY 5m session bars (09:30 to 10:30 NY = 14:30 to 15:30 UTC in winter)
+        bars = [
+            {"t": f"2026-12-02T14:{30 + i * 5:02d}Z", "o": 500 + i * 0.2, "h": 501 + i * 0.3, "l": 499.5, "c": 500.5 + i * 0.4, "v": 1000}
+            for i in range(6)
+        ] + [
+            {"t": f"2026-12-02T15:{i * 5:02d}Z", "o": 503.0 + i * 0.5, "h": 504.0 + i * 0.5, "l": 502.5, "c": 503.5 + i * 0.5, "v": 1200}
+            for i in range(6)
+        ]
+        with patch.object(yfinance_cli, "fetch_ohlcv", return_value={"bars_tail": bars}):
+            res = kalman_orb_cli.analyze_kalman_orb("SPY", source="yahoo", interval="5m", orb_minutes=15)
+            self.assertEqual(res["orb"]["breakout_state"], "above_orb_high")
+            self.assertEqual(res["confluence"], "bullish_orb_with_kalman_trend")
+            self.assertGreater(res["kalman"]["kf_slope_per_bar"], 0.0)
+
+        with (
+            patch.object(macro_cli, "fetch_macro_snapshot", return_value={"regime": {"vix": 16.5}}),
+            patch.object(hyperliquid_cli, "fetch_markets", return_value={"top_markets": [{"coin": "BTC"}]}),
+            patch.object(kalman_orb_cli, "analyze_kalman_orb", return_value=res),
+        ):
+            brief = cron_briefing_cli.build_briefing(orb_symbols=["SPY"], include_options=False)
+            self.assertEqual(brief["macro"]["vix"], 16.5)
+            self.assertIn("SPY", brief["kalman_orb"])
 
 
 if __name__ == "__main__":
