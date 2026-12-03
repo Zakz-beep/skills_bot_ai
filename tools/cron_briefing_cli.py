@@ -18,6 +18,7 @@ for p in (_HERE, _ROOT):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import cross_asset_graph_cli
 import hyperliquid_cli
 import kalman_orb_cli
 import macro_cli
@@ -37,6 +38,15 @@ def build_briefing(
         out["macro"] = macro_cli.fetch_macro_snapshot()["regime"]
     except Exception as exc:
         out["macro"] = {"error": str(exc)}
+
+    try:
+        g = cross_asset_graph_cli.build_knowledge_graph(short_window=20, long_window=90, min_strength=0.35)
+        out["graph_intel"] = {
+            "anomalies": g["anomalies"],
+            "top_edges": g["edges"][:6],
+        }
+    except Exception as exc:
+        out["graph_intel"] = {"error": str(exc)}
 
     try:
         mkts = hyperliquid_cli.fetch_markets(top=hl_top, sort_by="volume")

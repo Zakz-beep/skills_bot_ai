@@ -17,11 +17,14 @@ This repository provides **token-efficient CLI tools, zero-dependency MCP server
 | `alpaca-options-quant` | `alpaca_options_cli.py` | GEX, IV Skew, 3D Term Surface, eSSVI, Heston |
 | `hyperliquid-ohlcv` | `tools/hyperliquid_cli.py` | Hyperliquid perp/spot OHLCV, funding APR, OI, L2 book |
 | `kalman-orb-indicator` | `tools/kalman_orb_cli.py` | 2-state Kalman Filter trend/z-score + ORB breakout levels |
+| `cross-asset-graph` | `tools/cross_asset_graph_cli.py` | Linear & non-linear (dCor, tail, vol spillover) multi-asset graph |
+| `quant-param-lab` | `tools/param_lab_cli.py` | Free-parameter sweep & what-if sandbox (Kalman, Heston, eSSVI) |
 | `hermes-cron-briefing` | `tools/cron_briefing_cli.py` | One-shot aggregator for Hermes scheduled Telegram cron jobs |
 | `sqlite-db-inspector` | `tools/db_cli.py` | Read-only SQLite discovery, schema, profiling, SQL query |
 | `yfinance-ohlcv` | `tools/yfinance_cli.py` | Equities/ETFs/FX OHLCV, realized vol (20d/60d), quotes |
 | `macro-economic-calendar` | `tools/macro_cli.py` | Cross-asset macro regime (`VIX`, `10Y`, `2Y/3M`, `DXY`, `SPY`, `GLD`, `WTI`, `BTC`) |
 
 ## Deep Context Files
+- [Cross-Asset Knowledge Graph Context](context/cross-asset-knowledge-graph.md)
 - [Market Data Conventions](context/market-data-conventions.md)
 - [Quant Formulas & Guardrails](context/quant-formulas-and-guardrails.md)
