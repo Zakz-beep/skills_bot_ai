@@ -31,3 +31,10 @@ This repository provides **token-efficient CLI tools, zero-dependency MCP server
 - [Market Data Conventions](context/market-data-conventions.md)
 - [Quant Formulas & Guardrails](context/quant-formulas-and-guardrails.md)
 - [WTI Satellite Eye Context](context/wti-satellite-eye.md)
+- [Oil CL+HO 1m Microstructure & HMM Benchmark Context](context/oil-cl-ho-microstructure-and-hmm.md)
+- [Natural Gas Quantitative Anatomy Context](context/natgas-quant-anatomy.md)
+
+## Research Reports & Local Market Data
+- **Oil (`CL` + `HO`) 1m Futures, 10-Model HMM Benchmark & Intraday VWAP Study:** [`research/oil_cl_ho_1m/README.md`](research/oil_cl_ho_1m/README.md) (structured outputs in `research/oil_cl_ho_1m/results/`).
+- **US Natural Gas (`NG=F` / `UNG` / Regional EIA / CFTC COT) Deep Study:** [`research/natgas/README.md`](research/natgas/README.md) (structured JSON in `research/natgas/data/`).
+- **Large Local Market Caches (`Data_market/`):** Gitignored high-frequency `.parquet` files (`CRUDEOIL_futures_1m`, `HEATINGOIL_futures_1m`, `WTICO_USD_commodities_1m`). Always read `context/oil-cl-ho-microstructure-and-hmm.md` before running scripts against `Data_market/`.

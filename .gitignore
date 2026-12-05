@@ -9,3 +9,9 @@ __pycache__/
 dist/
 build/
 .pytest_cache/
+
+# Local high-frequency market data caches (too large for git)
+Data_market/
+*.parquet
+research/natgas/data/ng_1h_*.csv
+research/natgas/data/ng_5m_*.csv

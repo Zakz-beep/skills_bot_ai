@@ -1,0 +1,57 @@
+{
+  "1d": {
+    "timeframe": "1d (Daily Model 4)",
+    "bars_2026": 239,
+    "switches_in_2026": 38,
+    "switch_rate_2026_pct": 16.0,
+    "avg_switches_per_month_2026": 3.4,
+    "median_episode_bars_2026": 3.0,
+    "median_episode_hours_2026": 72.0,
+    "mean_episode_hours_2026": 147.1,
+    "oos_vol_r2": 0.252,
+    "latest_ts_ny": "2026-12-03",
+    "latest_state": 0
+  },
+  "4h": {
+    "timeframe": "4h (Intraday 4-Hour)",
+    "train_bars": 4622,
+    "oos_bars_2025_2026": 3083,
+    "bars_2026": 1486,
+    "switches_in_2026": 394,
+    "switch_rate_2026_pct": 26.5,
+    "avg_switches_per_month_2026": 35.5,
+    "median_episode_bars_2026": 3.0,
+    "median_episode_hours_2026": 12.0,
+    "mean_episode_hours_2026": 15.0,
+    "oos_vol_r2": 0.153,
+    "latest_ts_ny": "2026-12-04 15:00:00-05:00",
+    "latest_state": 2,
+    "latest_probs": [
+      0.08,
+      0.0,
+      0.909,
+      0.01
+    ]
+  },
+  "1h": {
+    "timeframe": "1h (Intraday 1-Hour)",
+    "train_bars": 17178,
+    "oos_bars_2025_2026": 11369,
+    "bars_2026": 5495,
+    "switches_in_2026": 514,
+    "switch_rate_2026_pct": 9.4,
+    "avg_switches_per_month_2026": 46.3,
+    "median_episode_bars_2026": 5.0,
+    "median_episode_hours_2026": 5.0,
+    "mean_episode_hours_2026": 10.7,
+    "oos_vol_r2": 0.181,
+    "latest_ts_ny": "2026-12-04 16:00:00-05:00",
+    "latest_state": 3,
+    "latest_probs": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  }
+}
