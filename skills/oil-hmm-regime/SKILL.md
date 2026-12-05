@@ -13,9 +13,6 @@ Uses `tools/oil_hmm_cli.py` (pure NumPy/SciPy Rabiner-scaled Baum–Welch EM + c
 # 1. Live Joint WTI + Brent regime snapshot (causal state probs, next-bar forecast, transition matrix)
 ~/skills_bot_ai/.venv/bin/python ~/skills_bot_ai/tools/oil_hmm_cli.py regime --instrument joint --interval 1d --range 2y
 
-# 1b. Include causal EIA Crude Inventories (Actual, Forecast, 4-week EMA surprise & actual trend)
-~/skills_bot_ai/.venv/bin/python ~/skills_bot_ai/tools/oil_hmm_cli.py regime --instrument joint --interval 1d --range 2y --with-eia
-
 # 2. Instrument-specific HMM (WTI-only or Brent-only, daily or 1h intraday)
 ~/skills_bot_ai/.venv/bin/python ~/skills_bot_ai/tools/oil_hmm_cli.py regime --instrument wti --interval 1d
 ~/skills_bot_ai/.venv/bin/python ~/skills_bot_ai/tools/oil_hmm_cli.py regime --instrument brent --interval 1d

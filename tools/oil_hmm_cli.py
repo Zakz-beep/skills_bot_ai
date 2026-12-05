@@ -14,14 +14,13 @@ Supports:
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from itertools import product
 import json
 import math
 import os
 import sys
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -32,15 +31,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-NY = ZoneInfo("America/New_York")
 YF_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 YF_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; skills-bot-ai/1.0)"}
-TV_CALENDAR_URL = "https://economic-calendar.tradingview.com/events"
-TV_HEADERS = {
-    "Origin": "https://www.tradingview.com",
-    "Referer": "https://www.tradingview.com/",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) skills-bot-ai/1.0",
-}
 
 # Optimized presets from `optimize` on 2023-01..2026-12 data (70% train / 30% OOS, non-degenerate states only).
 # See research/eia_wti/data/oil_hmm_optimization_report.json for the full grid.
@@ -140,100 +132,9 @@ def fetch_aligned_oil_bars(
     return merged
 
 
-def fetch_eia_releases(start_iso: str, end_iso: str) -> pd.DataFrame:
-    """Fetch historical & latest EIA Crude Oil Stocks Change (Actual & Forecast) from TradingView Calendar."""
-    d0 = date.fromisoformat(start_iso[:10])
-    d1 = date.fromisoformat(end_iso[:10])
-    session = requests.Session()
-    session.headers.update(TV_HEADERS)
-
-    rows = []
-    cur = d0
-    while cur <= d1:
-        chunk_end = min(cur + timedelta(days=89), d1)
-        resp = session.get(
-            TV_CALENDAR_URL,
-            params={
-                "from": f"{cur.isoformat()}T00:00:00.000Z",
-                "to": f"{chunk_end.isoformat()}T23:59:59.000Z",
-                "countries": "US",
-            },
-            timeout=20,
-        )
-        resp.raise_for_status()
-        for item in resp.json().get("result") or []:
-            if str(item.get("title") or "").strip() != "EIA Crude Oil Stocks Change":
-                continue
-            act = item.get("actual")
-            if act is None:
-                continue
-            dt_str = str(item.get("date") or "").strip()
-            if not dt_str:
-                continue
-            dt_utc = datetime.fromisoformat(dt_str.replace("Z", "+00:00")).astimezone(timezone.utc)
-            dt_ny = dt_utc.astimezone(NY)
-            fc = item.get("forecast")
-            act_f = float(act)
-            fc_f = float(fc) if fc is not None else np.nan
-            surp = act_f - fc_f if np.isfinite(fc_f) else 0.0
-            rows.append(
-                {
-                    "release_utc": dt_utc.strftime("%Y-%m-%dT%H:%MZ"),
-                    "release_date": dt_ny.strftime("%Y-%m-%d"),
-                    "actual_mbbl": act_f,
-                    "forecast_mbbl": fc_f,
-                    "surprise_mbbl": float(surp),
-                }
-            )
-        cur = chunk_end + timedelta(days=1)
-
-    if not rows:
-        raise ValueError("No EIA Crude Oil Stocks Change releases returned for requested window.")
-
-    eia_df = pd.DataFrame(rows).drop_duplicates(subset=["release_utc"]).sort_values("release_utc").reset_index(drop=True)
-    eia_df["eia_surprise_ema4"] = eia_df["surprise_mbbl"].ewm(span=4, adjust=False).mean()
-    eia_df["eia_actual_ema4"] = eia_df["actual_mbbl"].ewm(span=4, adjust=False).mean()
-    return eia_df
-
-
-def attach_causal_eia_features(df: pd.DataFrame, eia_df: pd.DataFrame, interval: str = "1d") -> pd.DataFrame:
-    """Strictly causal backward merge_asof of EIA inventory & 4-week EMA trends onto price bars."""
-    d = df.copy().sort_values("ts").reset_index(drop=True)
-    e = eia_df.copy()
-    if "eia_surprise_ema4" not in e.columns:
-        e["eia_surprise_ema4"] = e["surprise_mbbl"].ewm(span=4, adjust=False).mean()
-    if "eia_actual_ema4" not in e.columns:
-        e["eia_actual_ema4"] = e["actual_mbbl"].ewm(span=4, adjust=False).mean()
-
-    if interval in ("1d", "1wk"):
-        d["_key"] = pd.to_datetime(d["ts"])
-        e["_key"] = pd.to_datetime(e["release_date"])
-    else:
-        d["_key"] = pd.to_datetime(d["ts"], utc=True)
-        e["_key"] = pd.to_datetime(e["release_utc"], utc=True)
-
-    e = e.sort_values("_key")
-    merged = pd.merge_asof(
-        d,
-        e[["_key", "actual_mbbl", "forecast_mbbl", "surprise_mbbl", "eia_surprise_ema4", "eia_actual_ema4"]].rename(
-            columns={"actual_mbbl": "eia_actual_last", "forecast_mbbl": "eia_forecast_last", "surprise_mbbl": "eia_surprise_last"}
-        ),
-        on="_key",
-        direction="backward",
-    ).drop(columns=["_key"])
-    return merged
-
-
-def build_oil_features(
-    df: pd.DataFrame,
-    feature_set: str = DEFAULT_FEATURES,
-    eia_df: pd.DataFrame | None = None,
-    interval: str = "1d",
-) -> tuple[pd.DataFrame, list[str]]:
-    """Construct causal physical/microstructure + optional EIA inventory trend features for WTI & Brent."""
+def build_oil_features(df: pd.DataFrame, feature_set: str = DEFAULT_FEATURES) -> tuple[pd.DataFrame, list[str]]:
+    """Construct causal physical/microstructure features for WTI & Brent."""
     d = df.copy()
-    if eia_df is not None and "eia_surprise_ema4" not in d.columns:
-        d = attach_causal_eia_features(d, eia_df, interval=interval)
     # Log returns (%)
     d["wti_ret"] = np.log(d["close_wti"] / d["close_wti"].shift(1)) * 100.0
     d["brent_ret"] = np.log(d["close_brent"] / d["close_brent"].shift(1)) * 100.0
@@ -262,8 +163,6 @@ def build_oil_features(
         "wti_2f": ["wti_ret", "wti_park_vol"],
         "wti_3f": ["wti_ret", "wti_mom5", "wti_park_vol"],
         "wti_4f": ["wti_ret", "wti_mom5", "spread_z20", "wti_park_vol"],
-        "wti_eia_5f": ["wti_ret", "wti_mom5", "wti_park_vol", "eia_surprise_ema4", "eia_actual_ema4"],
-        "wti_eia_6f": ["wti_ret", "wti_mom5", "wti_park_vol", "eia_surprise_last", "eia_surprise_ema4", "eia_actual_ema4"],
         "brent_2f": ["brent_ret", "brent_park_vol"],
         "brent_3f": ["brent_ret", "brent_mom5", "brent_park_vol"],
         "brent_4f": ["brent_ret", "brent_mom5", "spread_z20", "brent_park_vol"],
@@ -271,8 +170,6 @@ def build_oil_features(
         "joint_4f": ["wti_ret", "brent_ret", "spread_z20", "wti_park_vol"],
         "joint_5f": ["wti_ret", "brent_ret", "spread_z20", "brent_park_vol", "wti_park_vol"],
         "joint_6f": ["wti_ret", "brent_ret", "spread_z20", "oil_mom5", "brent_park_vol", "wti_park_vol"],
-        "joint_eia_7f": ["wti_ret", "brent_ret", "spread_z20", "wti_park_vol", "eia_surprise_last", "eia_surprise_ema4", "eia_actual_ema4"],
-        "joint_eia_8f": ["wti_ret", "brent_ret", "spread_z20", "brent_park_vol", "wti_park_vol", "eia_surprise_last", "eia_surprise_ema4", "eia_actual_ema4"],
     }
     if feature_set not in feature_map:
         raise ValueError(f"Unknown feature_set '{feature_set}'. Valid: {', '.join(feature_map)}")
@@ -598,38 +495,26 @@ def label_oil_regimes(
         else:
             dir_tag = "range_chop"
 
-        row_out = {
-            "state": k,
-            "label": f"{vol_tag}_{dir_tag}",
-            "bars": cnt,
-            "share_pct": round(cnt / len(df) * 100.0, 1),
-            "wti_mean_ret_pct": round(wti_mu, 3),
-            "brent_mean_ret_pct": round(brent_mu, 3),
-            "wti_ann_vol_pct": round(wti_vol, 1),
-            "brent_ann_vol_pct": round(brent_vol, 1),
-            "wti_brent_corr": round(corr_wb, 3) if corr_wb is not None and math.isfinite(corr_wb) else None,
-            "mean_wti_brent_spread_usd": round(sp_mu, 2),
-        }
-        if "eia_surprise_ema4" in sub.columns and sub["eia_surprise_ema4"].notna().any():
-            row_out["mean_eia_surprise_ema4_mbbl"] = round(float(sub["eia_surprise_ema4"].mean()), 2)
-            row_out["mean_eia_actual_ema4_mbbl"] = round(float(sub["eia_actual_ema4"].mean()), 2)
-        profiles.append(row_out)
+        profiles.append(
+            {
+                "state": k,
+                "label": f"{vol_tag}_{dir_tag}",
+                "bars": cnt,
+                "share_pct": round(cnt / len(df) * 100.0, 1),
+                "wti_mean_ret_pct": round(wti_mu, 3),
+                "brent_mean_ret_pct": round(brent_mu, 3),
+                "wti_ann_vol_pct": round(wti_vol, 1),
+                "brent_ann_vol_pct": round(brent_vol, 1),
+                "wti_brent_corr": round(corr_wb, 3) if corr_wb is not None and math.isfinite(corr_wb) else None,
+                "mean_wti_brent_spread_usd": round(sp_mu, 2),
+            }
+        )
     return profiles
 
 
 # ---------------------------------------------------------------------------
 # Subcommand Implementations: `regime`, `optimize`, `backtest`
 # ---------------------------------------------------------------------------
-
-
-def _maybe_fetch_eia_for_bars(raw: pd.DataFrame, interval: str, eia_override: pd.DataFrame | None = None) -> pd.DataFrame:
-    if eia_override is not None:
-        return eia_override
-    start_s = str(raw["ts"].iloc[0])[:10]
-    end_s = str(raw["ts"].iloc[-1])[:10]
-    # Fetch 45 days before start_s so 4-week EMA is already warmed up by the first bar
-    warm_start = (date.fromisoformat(start_s) - timedelta(days=45)).isoformat()
-    return fetch_eia_releases(warm_start, end_s)
 
 
 def run_regime_snapshot(
@@ -641,13 +526,9 @@ def run_regime_snapshot(
     cov_type: str | None = None,
     feature_set: str | None = None,
     stickiness: float | None = None,
-    with_eia: bool = False,
     tail: int = 8,
     df_override: pd.DataFrame | None = None,
-    eia_override: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    if with_eia and feature_set is None:
-        feature_set = "wti_eia_5f" if instrument == "wti" else "joint_eia_8f"
     preset = resolve_preset(instrument, interval, n_states, cov_type, feature_set, stickiness)
     n_st = preset["n_states"]
     cov_t = preset["cov_type"]
@@ -655,9 +536,7 @@ def run_regime_snapshot(
     stick = preset["stickiness"]
 
     raw = df_override if df_override is not None else fetch_aligned_oil_bars(range_str=range_str, interval=interval)
-    use_eia = with_eia or ("eia" in fset) or (eia_override is not None)
-    eia_df = _maybe_fetch_eia_for_bars(raw, interval, eia_override=eia_override) if use_eia else None
-    feat_df, cols = build_oil_features(raw, feature_set=fset, eia_df=eia_df, interval=interval)
+    feat_df, cols = build_oil_features(raw, feature_set=fset)
     X = feat_df[cols].to_numpy(dtype=float)
 
     ann = 252.0 if interval == "1d" else (252.0 * 23.0 if interval == "1h" else 52.0)
@@ -702,28 +581,6 @@ def run_regime_snapshot(
             }
         )
 
-    current_block: dict[str, Any] = {
-        "asof": str(last_row["ts"]),
-        "wti_price": round(float(last_row["close_wti"]), 2),
-        "brent_price": round(float(last_row["close_brent"]), 2),
-        "wti_brent_spread_usd": round(float(last_row["spread_usd"]), 2),
-        "spread_zscore_20": round(float(last_row["spread_z20"]), 2) if pd.notna(last_row["spread_z20"]) else None,
-        "state": cur_k,
-        "regime_label": label_by_k[cur_k],
-        "causal_state_probs": {label_by_k[k]: round(float(probs[-1, k]), 4) for k in range(n_st)},
-        "next_bar_forecast_probs": {label_by_k[k]: round(float(next_probs[-1, k]), 4) for k in range(n_st)},
-        "current_streak_bars": streak,
-        "expected_total_duration_bars": exp_duration,
-    }
-    if use_eia and "eia_surprise_ema4" in last_row.index:
-        current_block["eia_inventory_context"] = {
-            "latest_actual_mbbl": round(float(last_row["eia_actual_last"]), 3) if pd.notna(last_row.get("eia_actual_last")) else None,
-            "latest_forecast_mbbl": round(float(last_row["eia_forecast_last"]), 3) if pd.notna(last_row.get("eia_forecast_last")) else None,
-            "latest_surprise_mbbl": round(float(last_row["eia_surprise_last"]), 3) if pd.notna(last_row.get("eia_surprise_last")) else None,
-            "eia_surprise_ema4_mbbl": round(float(last_row["eia_surprise_ema4"]), 3),
-            "eia_actual_ema4_mbbl": round(float(last_row["eia_actual_ema4"]), 3),
-        }
-
     return {
         "source": "yahoo_chart_v8_oil_hmm",
         "instrument": instrument,
@@ -738,7 +595,19 @@ def run_regime_snapshot(
             "converged": hmm.converged_,
             "bic": round(scored["bic"], 1),
         },
-        "current": current_block,
+        "current": {
+            "asof": str(last_row["ts"]),
+            "wti_price": round(float(last_row["close_wti"]), 2),
+            "brent_price": round(float(last_row["close_brent"]), 2),
+            "wti_brent_spread_usd": round(float(last_row["spread_usd"]), 2),
+            "spread_zscore_20": round(float(last_row["spread_z20"]), 2) if pd.notna(last_row["spread_z20"]) else None,
+            "state": cur_k,
+            "regime_label": label_by_k[cur_k],
+            "causal_state_probs": {label_by_k[k]: round(float(probs[-1, k]), 4) for k in range(n_st)},
+            "next_bar_forecast_probs": {label_by_k[k]: round(float(next_probs[-1, k]), 4) for k in range(n_st)},
+            "current_streak_bars": streak,
+            "expected_total_duration_bars": exp_duration,
+        },
         "regime_profiles": profiles,
         "transition_matrix": [[round(float(v), 4) for v in row] for row in A],
         "history_tail": tail_rows,
@@ -751,29 +620,26 @@ def optimize_oil_hmm(
     interval: str = "1d",
     range_str: str = "4y",
     train_ratio: float = 0.70,
-    with_eia: bool = False,
     df_override: pd.DataFrame | None = None,
-    eia_override: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """Grid-optimize HMM hyperparameters using strictly Out-of-Sample Log-Likelihood, BIC, and Regime Vol Separation."""
     raw = df_override if df_override is not None else fetch_aligned_oil_bars(range_str=range_str, interval=interval)
-    eia_df = _maybe_fetch_eia_for_bars(raw, interval, eia_override=eia_override) if (with_eia or eia_override is not None) else None
 
     if instrument == "wti":
-        feature_candidates = ("wti_2f", "wti_3f", "wti_4f") + (("wti_eia_5f", "wti_eia_6f") if eia_df is not None else ())
-        base_fset = "wti_eia_5f" if eia_df is not None else "wti_3f"
+        feature_candidates = ("wti_2f", "wti_3f", "wti_4f")
+        base_fset = "wti_3f"
     elif instrument == "brent":
         feature_candidates = ("brent_2f", "brent_3f", "brent_4f")
         base_fset = "brent_3f"
     else:
-        feature_candidates = ("joint_3f", "joint_4f", "joint_5f", "joint_6f") + (("joint_eia_7f", "joint_eia_8f") if eia_df is not None else ())
-        base_fset = "joint_eia_8f" if eia_df is not None else "joint_4f"
+        feature_candidates = ("joint_3f", "joint_4f", "joint_5f", "joint_6f")
+        base_fset = "joint_4f"
 
     state_candidates = (2, 3, 4)
     cov_candidates = ("diag", "full")
     stick_candidates = (0.5, 2.0, 6.0, 12.0)
 
-    feat_cache = {fset: build_oil_features(raw, feature_set=fset, eia_df=eia_df, interval=interval) for fset in feature_candidates}
+    feat_cache = {fset: build_oil_features(raw, feature_set=fset) for fset in feature_candidates}
 
     all_runs = []
     for fset, n_st, cov_t, stick in product(feature_candidates, state_candidates, cov_candidates, stick_candidates):
@@ -909,15 +775,11 @@ def walkforward_backtest_oil_hmm(
     cov_type: str | None = None,
     feature_set: str | None = None,
     stickiness: float | None = None,
-    with_eia: bool = False,
     min_train_bars: int = 250,
     refit_every: int = 20,
     df_override: pd.DataFrame | None = None,
-    eia_override: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """Strictly expanding/walk-forward causal test of the WTI+Brent HMM (re-fitting every `refit_every` bars)."""
-    if with_eia and feature_set is None:
-        feature_set = "wti_eia_5f" if instrument == "wti" else "joint_eia_8f"
     preset = resolve_preset(instrument, interval, n_states, cov_type, feature_set, stickiness)
     n_states = preset["n_states"]
     cov_type = preset["cov_type"]
@@ -925,9 +787,7 @@ def walkforward_backtest_oil_hmm(
     stickiness = preset["stickiness"]
 
     raw = df_override if df_override is not None else fetch_aligned_oil_bars(range_str=range_str, interval=interval)
-    use_eia = with_eia or ("eia" in feature_set) or (eia_override is not None)
-    eia_df = _maybe_fetch_eia_for_bars(raw, interval, eia_override=eia_override) if use_eia else None
-    feat_df, cols = build_oil_features(raw, feature_set=feature_set, eia_df=eia_df, interval=interval)
+    feat_df, cols = build_oil_features(raw, feature_set=feature_set)
     n = len(feat_df)
     if n < min_train_bars + 30:
         min_train_bars = max(n_states * 15, int(n * 0.5))
@@ -1041,7 +901,6 @@ def main(argv: list[str] | None = None) -> int:
     p_reg.add_argument("--cov", default=None, choices=("diag", "full"))
     p_reg.add_argument("--features", default=None)
     p_reg.add_argument("--stickiness", type=float, default=None)
-    p_reg.add_argument("--with-eia", action="store_true", help="Include causal EIA inventory Actual, Forecast & 4-week EMA trends")
     p_reg.add_argument("--tail", type=int, default=8)
     p_reg.add_argument("--format", choices=("compact", "json"), default="compact")
 
@@ -1050,7 +909,6 @@ def main(argv: list[str] | None = None) -> int:
     p_opt.add_argument("--interval", default="1d", choices=("1h", "1d"))
     p_opt.add_argument("--range", dest="range_str", default="4y")
     p_opt.add_argument("--train-ratio", type=float, default=0.70)
-    p_opt.add_argument("--with-eia", action="store_true", help="Include EIA inventory trend features in optimization grid")
     p_opt.add_argument("--format", choices=("compact", "json"), default="compact")
 
     p_bt = sub.add_parser("backtest", help="Run strictly causal walk-forward evaluation of WTI & Brent HMM")
@@ -1061,7 +919,6 @@ def main(argv: list[str] | None = None) -> int:
     p_bt.add_argument("--cov", default=None, choices=("diag", "full"))
     p_bt.add_argument("--features", default=None)
     p_bt.add_argument("--stickiness", type=float, default=None)
-    p_bt.add_argument("--with-eia", action="store_true", help="Include causal EIA inventory Actual, Forecast & 4-week EMA trends")
     p_bt.add_argument("--format", choices=("compact", "json"), default="compact")
 
     args = parser.parse_args(argv)
@@ -1075,7 +932,6 @@ def main(argv: list[str] | None = None) -> int:
                 cov_type=args.cov,
                 feature_set=args.features,
                 stickiness=args.stickiness,
-                with_eia=args.with_eia,
                 tail=args.tail,
             )
         elif args.cmd == "optimize":
@@ -1084,7 +940,6 @@ def main(argv: list[str] | None = None) -> int:
                 interval=args.interval,
                 range_str=args.range_str,
                 train_ratio=args.train_ratio,
-                with_eia=args.with_eia,
             )
         elif args.cmd == "backtest":
             out = walkforward_backtest_oil_hmm(
@@ -1095,7 +950,6 @@ def main(argv: list[str] | None = None) -> int:
                 cov_type=args.cov,
                 feature_set=args.features,
                 stickiness=args.stickiness,
-                with_eia=args.with_eia,
             )
         else:
             raise ValueError(f"Unknown command: {args.cmd}")
