@@ -18,6 +18,7 @@ import hyperliquid_cli
 import kalman_orb_cli
 import macro_cli
 import param_lab_cli
+import wti_satellite_eye_cli
 import yfinance_cli
 
 
@@ -169,6 +170,91 @@ class TestSkillsTools(unittest.TestCase):
 
         e_sim = param_lab_cli.whatif_essvi(rho=-0.5, eta=0.8, gamma=0.25, theta=0.004, dte=30)
         self.assertTrue(e_sim["butterfly_arb_free"])
+
+    def test_wti_satellite_eye_mocked(self) -> None:
+        # 1. Mock Open-Meteo weather with a Permian freeze-off (-9.5C) and high cloud cover at Gulf Refineries (80%)
+        mock_weather_json = [
+            {
+                "current": {"temperature_2m": -6.0, "wind_speed_10m": 18.0, "cloud_cover": 10},
+                "daily": {
+                    "time": ["2026-12-03", "2026-12-04", "2026-12-05"],
+                    "temperature_2m_min": [-2.0, -9.5, -5.0],
+                    "wind_speed_10m_max": [20.0, 25.0, 18.0],
+                    "cloud_cover_mean": [10, 5, 10],
+                },
+            },
+            {
+                "current": {"temperature_2m": 15.0, "wind_speed_10m": 12.0, "cloud_cover": 25},
+                "daily": {
+                    "time": ["2026-12-03", "2026-12-04", "2026-12-05"],
+                    "temperature_2m_min": [12.0, 11.0, 10.0],
+                    "wind_speed_10m_max": [15.0, 18.0, 14.0],
+                    "cloud_cover_mean": [20, 30, 25],
+                },
+            },
+            {
+                "current": {"temperature_2m": -12.0, "wind_speed_10m": 22.0, "cloud_cover": 20},
+                "daily": {
+                    "time": ["2026-12-03", "2026-12-04", "2026-12-05"],
+                    "temperature_2m_min": [-10.0, -14.0, -12.0],
+                    "wind_speed_10m_max": [25.0, 22.0, 20.0],
+                    "cloud_cover_mean": [20, 20, 15],
+                },
+            },
+            {
+                "current": {"temperature_2m": 2.0, "wind_speed_10m": 15.0, "cloud_cover": 15},
+                "daily": {
+                    "time": ["2026-12-03", "2026-12-04", "2026-12-05"],
+                    "temperature_2m_min": [0.0, -3.0, -1.0],
+                    "wind_speed_10m_max": [18.0, 20.0, 15.0],
+                    "cloud_cover_mean": [15, 25, 10],
+                },
+            },
+            {
+                "current": {"temperature_2m": 16.0, "wind_speed_10m": 30.0, "cloud_cover": 85},
+                "daily": {
+                    "time": ["2026-12-03", "2026-12-04", "2026-12-05"],
+                    "temperature_2m_min": [14.0, 13.0, 12.0],
+                    "wind_speed_10m_max": [30.0, 62.0, 35.0],
+                    "cloud_cover_mean": [15, 80, 75],
+                },
+            },
+        ]
+
+        # 2. Mock NASA FIRMS VIIRS 7d CSV:
+        #    - Permian: baseline ~10 MW/day, jumps to 30 MW on 2026-12-04 -> elevated_flaring_or_run
+        #    - Gulf Refineries: baseline ~40 MW/day, drops to 2 MW on 2026-12-04 WITH 80% cloud cover -> cloud_obscured_drop
+        csv_lines = ["latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,confidence,version,bright_ti5,frp,daynight"]
+        for d in ("2026-12-02", "2026-12-03"):
+            csv_lines.append(f"31.90,-102.10,330,0.4,0.4,{d},0800,N20,n,2.0NRT,290,10.0,N")
+            csv_lines.append(f"29.90,-93.90,340,0.4,0.4,{d},0800,N20,n,2.0NRT,295,40.0,N")
+        csv_lines.append("31.90,-102.10,345,0.4,0.4,2026-12-04,0800,N20,n,2.0NRT,290,30.0,N")
+        csv_lines.append("29.90,-93.90,320,0.4,0.4,2026-12-04,0800,N20,n,2.0NRT,290,2.0,N")
+        mock_csv = "\n".join(csv_lines)
+
+        mock_stac = {
+            "features": [
+                {
+                    "id": "S1D_IW_GRDH_TEST_SCENE",
+                    "properties": {"datetime": "2026-12-03T00:15:00Z", "platform": "sentinel-1d"},
+                }
+            ]
+        }
+
+        with (
+            patch.object(wti_satellite_eye_cli, "_fetch_json", side_effect=[mock_weather_json, mock_stac, mock_stac, mock_stac, mock_stac]),
+            patch.object(wti_satellite_eye_cli, "_fetch_text", return_value=mock_csv),
+        ):
+            scan = wti_satellite_eye_cli.run_full_scan(include_price=False)
+            self.assertIn("permian_basin:freeze_off_risk(min=-9.5C)", scan["weather"]["alerts"])
+            self.assertIn("gulf_refineries:high_wind_risk(max=62.0kmh)", scan["weather"]["alerts"])
+            self.assertEqual(scan["thermal"]["hubs"]["permian_basin"]["thermal_regime"], "elevated_flaring_or_run")
+            self.assertEqual(scan["thermal"]["hubs"]["gulf_refineries"]["thermal_regime"], "cloud_obscured_drop")
+            self.assertEqual(scan["imagery_catalog"]["cushing_ok"]["latest_sar_s1"][0]["id"], "S1D_IW_GRDH_TEST_SCENE")
+
+        # 3. Verify CLI argument validation on bad --bbox
+        rc = wti_satellite_eye_cli.main(["imagery", "--bbox", "1,2,3"])
+        self.assertEqual(rc, 1)
 
 
 if __name__ == "__main__":
