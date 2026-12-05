@@ -17,6 +17,7 @@ import db_cli
 import hyperliquid_cli
 import kalman_orb_cli
 import macro_cli
+import oil_hmm_cli
 import param_lab_cli
 import wti_satellite_eye_cli
 import yfinance_cli
@@ -255,6 +256,61 @@ class TestSkillsTools(unittest.TestCase):
         # 3. Verify CLI argument validation on bad --bbox
         rc = wti_satellite_eye_cli.main(["imagery", "--bbox", "1,2,3"])
         self.assertEqual(rc, 1)
+
+    def test_oil_hmm_wti_brent_regimes_and_optimizer(self) -> None:
+        import numpy as np
+        import pandas as pd
+
+        rng = np.random.default_rng(123)
+        # Synthesize 320 bars alternating between calm bullish regime and high-vol shock regime
+        n = 320
+        wti_px = [75.0]
+        brent_px = [79.0]
+        rows = []
+        for i in range(n):
+            high_vol = (80 <= i < 150) or (230 <= i < 290)
+            vol = 0.028 if high_vol else 0.006
+            drift = -0.003 if high_vol else 0.0012
+            rw = drift + rng.normal(0.0, vol)
+            rb = drift + 0.9 * (rw - drift) + rng.normal(0.0, vol * 0.35)
+            cw = wti_px[-1] * float(np.exp(rw))
+            cb = brent_px[-1] * float(np.exp(rb))
+            wti_px.append(cw)
+            brent_px.append(cb)
+            rng_span = abs(rw) + (0.022 if high_vol else 0.004)
+            rows.append(
+                {
+                    "ts": f"2025-{(i // 28) % 12 + 1:02d}-{(i % 28) + 1:02d}_{i:03d}",
+                    "open_wti": cw * (1.0 - 0.2 * rw),
+                    "high_wti": cw * (1.0 + 0.5 * rng_span),
+                    "low_wti": cw * (1.0 - 0.5 * rng_span),
+                    "close_wti": cw,
+                    "volume_wti": 300000.0,
+                    "open_brent": cb * (1.0 - 0.2 * rb),
+                    "high_brent": cb * (1.0 + 0.5 * rng_span),
+                    "low_brent": cb * (1.0 - 0.5 * rng_span),
+                    "close_brent": cb,
+                    "volume_brent": 250000.0,
+                }
+            )
+        df_syn = pd.DataFrame(rows)
+
+        snap = oil_hmm_cli.run_regime_snapshot(instrument="joint", interval="1d", n_states=2, df_override=df_syn)
+        self.assertEqual(snap["model_config"]["n_states"], 2)
+        probs_sum = sum(snap["current"]["causal_state_probs"].values())
+        self.assertAlmostEqual(probs_sum, 1.0, places=3)
+        # Canonical ordering: state 0 must have strictly lower annualized vol than state 1
+        p0, p1 = snap["regime_profiles"][0], snap["regime_profiles"][1]
+        self.assertLess(p0["wti_ann_vol_pct"], p1["wti_ann_vol_pct"])
+
+        opt = oil_hmm_cli.optimize_oil_hmm(instrument="wti", interval="1d", df_override=df_syn)
+        self.assertGreater(opt["configs_evaluated"], 0)
+        self.assertGreater(opt["best_overall"]["oos_vol_separation_ratio"], 1.3)
+
+        bt = oil_hmm_cli.walkforward_backtest_oil_hmm(
+            instrument="joint", interval="1d", n_states=2, min_train_bars=120, refit_every=40, df_override=df_syn
+        )
+        self.assertGreater(bt["oos_bars_tested"], 100)
 
 
 if __name__ == "__main__":

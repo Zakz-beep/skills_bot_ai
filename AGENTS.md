@@ -7,7 +7,7 @@ This repository provides **token-efficient CLI tools, zero-dependency MCP server
 2. **Single-Fetch First**: Use `alpaca_options_cli.py analyze <SYM>` instead of 5 separate calls when you need multiple options models.
 3. **Read-Only & Safe**:
    - `db_cli.py` opens SQLite in strict `mode=ro` and rejects any write SQL (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`).
-   - `hyperliquid_cli.py`, `yfinance_cli.py`, `macro_cli.py`, `wti_satellite_eye_cli.py`, and `alpaca_options_cli.py` are **100% read-only** (no order execution).
+   - `hyperliquid_cli.py`, `yfinance_cli.py`, `macro_cli.py`, `wti_satellite_eye_cli.py`, `oil_hmm_cli.py`, and `alpaca_options_cli.py` are **100% read-only** (no order execution).
 4. **No Synthetic Data**: Never fabricate prices, Greeks, OI, or timestamps when an API or DB returns `null` or errors. Report provenance and gaps explicitly.
 5. **Secrets**: Keep API keys in `.env` (gitignored). Never print or log credentials.
 
@@ -24,6 +24,7 @@ This repository provides **token-efficient CLI tools, zero-dependency MCP server
 | `yfinance-ohlcv` | `tools/yfinance_cli.py` | Equities/ETFs/FX OHLCV, realized vol (20d/60d), quotes |
 | `macro-economic-calendar` | `tools/macro_cli.py` | Cross-asset macro regime (`VIX`, `10Y`, `2Y/3M`, `DXY`, `SPY`, `GLD`, `WTI`, `BTC`) |
 | `wti-satellite-eye` | `tools/wti_satellite_eye_cli.py` | Free WTI physical proxies (NASA VIIRS thermal/flaring, Open-Meteo freeze/storm, Copernicus STAC) |
+| `oil-hmm-regime` | `tools/oil_hmm_cli.py` | Specialized Multivariate Gaussian HMM for WTI (`CL=F`) & Brent (`BZ=F`) regimes + parameter optimizer |
 
 ## Deep Context Files
 - [Cross-Asset Knowledge Graph Context](context/cross-asset-knowledge-graph.md)
