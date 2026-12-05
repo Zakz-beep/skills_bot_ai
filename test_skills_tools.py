@@ -312,6 +312,36 @@ class TestSkillsTools(unittest.TestCase):
         )
         self.assertGreater(bt["oos_bars_tested"], 100)
 
+        # Verify strictly causal EIA inventory trend attachment (no look-ahead before release_date)
+        eia_rows = []
+        for idx_w in range(4, n, 7):
+            eia_rows.append(
+                {
+                    "release_utc": f"{rows[idx_w]['ts'][:10]}T15:30Z",
+                    "release_date": rows[idx_w]["ts"],
+                    "actual_mbbl": -3.0 if idx_w < 160 else 4.0,
+                    "forecast_mbbl": -1.0,
+                    "surprise_mbbl": -2.0 if idx_w < 160 else 5.0,
+                }
+            )
+        eia_syn = pd.DataFrame(eia_rows)
+        # Ensure timestamps are strictly ordered ISO dates for merge_asof
+        df_iso = df_syn.copy()
+        base_d = pd.date_range("2025-01-01", periods=n, freq="D").strftime("%Y-%m-%d")
+        df_iso["ts"] = base_d
+        eia_syn["release_date"] = [base_d[idx_w] for idx_w in range(4, n, 7)]
+        eia_syn["release_utc"] = [f"{d}T15:30Z" for d in eia_syn["release_date"]]
+
+        snap_eia = oil_hmm_cli.run_regime_snapshot(
+            instrument="joint", interval="1d", n_states=2, with_eia=True, df_override=df_iso, eia_override=eia_syn
+        )
+        self.assertIn("eia_inventory_context", snap_eia["current"])
+        self.assertIn("eia_surprise_ema4", snap_eia["model_config"]["features"])
+        # Causal check: bar at index 3 (before first release at index 4) must have NaN EIA
+        attached = oil_hmm_cli.attach_causal_eia_features(df_iso, eia_syn, interval="1d")
+        self.assertTrue(pd.isna(attached.iloc[3]["eia_surprise_ema4"]))
+        self.assertFalse(pd.isna(attached.iloc[4]["eia_surprise_ema4"]))
+
 
 if __name__ == "__main__":
     unittest.main()
