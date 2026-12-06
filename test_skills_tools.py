@@ -19,6 +19,7 @@ import kalman_orb_cli
 import macro_cli
 import oil_hmm_cli
 import param_lab_cli
+import spx_regime_cli
 import wti_satellite_eye_cli
 import yfinance_cli
 
@@ -311,6 +312,76 @@ class TestSkillsTools(unittest.TestCase):
             instrument="joint", interval="1d", n_states=2, min_train_bars=120, refit_every=40, df_override=df_syn
         )
         self.assertGreater(bt["oos_bars_tested"], 100)
+
+    def test_spx_regime_cli_mocked(self) -> None:
+        import io
+        import json
+        import math
+        from contextlib import redirect_stdout
+        import numpy as np
+        import pandas as pd
+
+        rng = np.random.default_rng(77)
+        n = 300
+        dates = pd.bdate_range("2025-01-02", periods=n).strftime("%Y-%m-%d").tolist()
+        px = 5800.0
+        vix = 16.0
+        y10 = 4.25
+        spx_rows, vix_rows, tnx_rows = [], [], []
+        for i, dt in enumerate(dates):
+            shock = 120 <= i < 165
+            vol = 0.022 if shock else 0.006
+            drift = -0.002 if shock else 0.0008
+            r = drift + float(rng.normal(0.0, vol))
+            px = px * math.exp(r)
+            vix = float(np.clip(16.0 + (12.0 if shock else 0.0) + rng.normal(0.0, 1.2), 11.0, 50.0))
+            y10 = float(np.clip(y10 + (0.015 if shock else rng.normal(0.0, 0.008)), 3.0, 6.0))
+            span = max(abs(r), 0.005) * px
+            spx_rows.append({"date_ny": dt, "open": px * 0.999, "high": px + 0.5 * span, "low": px - 0.5 * span, "close": px, "volume": 4.0e9})
+            vix_rows.append({"date_ny": dt, "open": vix, "high": vix + 0.5, "low": vix - 0.5, "close": vix, "volume": 0.0})
+            tnx_rows.append({"date_ny": dt, "open": y10, "high": y10, "low": y10, "close": y10, "volume": 0.0})
+
+        df_spx = pd.DataFrame(spx_rows)
+        df_vix = pd.DataFrame(vix_rows)
+        df_tnx = pd.DataFrame(tnx_rows)
+
+        def _mock_yf(symbol: str, range_str: str = "5y") -> pd.DataFrame:
+            if symbol == "^GSPC":
+                return df_spx.copy()
+            if symbol == "^VIX":
+                return df_vix.copy()
+            if symbol == "^TNX":
+                return df_tnx.copy()
+            raise ValueError(symbol)
+
+        with patch.object(spx_regime_cli, "_fetch_yf_daily", side_effect=_mock_yf):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_reg = spx_regime_cli.main(["regime", "--source", "live", "--warmup", "60", "--step", "63", "--tail", "3", "--format", "compact"])
+            self.assertEqual(rc_reg, 0)
+            snap = json.loads(buf.getvalue())
+            self.assertIn(snap["module1_regime_label"]["code"], ("R0", "R1", "R2", "R3", "R4"))
+            self.assertAlmostEqual(sum(snap["module1_regime_label"]["hmm_causal_probs"]), 1.0, places=2)
+            self.assertEqual(len(snap["recent_tail"]), 3)
+            self.assertGreaterEqual(snap["module3_allocation"]["sure_coresat_70_30_pct"], 0.0)
+            self.assertLessEqual(snap["module3_allocation"]["sure_coresat_70_30_pct"], 130.0)
+            self.assertTrue(snap["module2_risk_gauge"]["har_includes_vix"])
+
+            buf_bt = io.StringIO()
+            with redirect_stdout(buf_bt):
+                rc_bt = spx_regime_cli.main(["backtest", "--source", "live", "--warmup", "60", "--step", "63", "--format", "compact"])
+            self.assertEqual(rc_bt, 0)
+            bt = json.loads(buf_bt.getvalue())
+            self.assertGreater(bt["config"]["eval_days"], 150)
+            self.assertEqual(len(bt["summary_metrics"]), 6)
+
+            buf_pol = io.StringIO()
+            with redirect_stdout(buf_pol):
+                rc_pol = spx_regime_cli.main(["policy", "--source", "live", "--warmup", "60", "--step", "63", "--format", "compact"])
+            self.assertEqual(rc_pol, 0)
+            pol = json.loads(buf_pol.getvalue())
+            self.assertEqual(len(pol["policy_table"]), 12)
+            self.assertEqual(sum(1 for r in pol["policy_table"] if r["is_active_today"]), 1)
 
 
 if __name__ == "__main__":
